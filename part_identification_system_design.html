@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aftermarket Part Identification – System Design Proposal</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap');
+    body { font-family: "Manrope", "Segoe UI", sans-serif; margin: 0; background: #f7f8fb; color: #1f2937; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 20px 56px; }
+    h1, h2, h3 { margin: 0 0 12px; }
+    h1 { font-size: 2rem; }
+    h2 { font-size: 1.35rem; margin-top: 28px; border-bottom: 2px solid #e5e7eb; padding-bottom: 8px; }
+    h3 { font-size: 1.05rem; margin-top: 18px; }
+    p, li { line-height: 1.6; }
+    .hero { background: white; border-radius: 18px; padding: 28px; box-shadow: 0 8px 30px rgba(0,0,0,.06); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 18px; }
+    .card { background: white; border-radius: 16px; padding: 18px; box-shadow: 0 6px 24px rgba(0,0,0,.05); }
+    .pill { display: inline-block; padding: 6px 10px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 12px; font-weight: 700; margin-right: 8px; margin-bottom: 8px; }
+    .flow { background: #111827; color: white; border-radius: 16px; padding: 20px; overflow-x: auto; font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .canvas-card { background: #0f172a; color: #e2e8f0; border-radius: 16px; padding: 18px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.3); }
+    .canvas-title { margin: 0 0 12px; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.2px; color: #cbd5e1; }
+    .canvas-wrap { width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid rgba(148, 163, 184, 0.35); background: #0b1220; }
+    canvas { width: 100%; height: auto; display: block; }
+    .legend { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 999px; padding: 4px 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+    .note { font-size: 13px; color: #64748b; margin-top: 10px; }
+    .matrix-grid { display: grid; grid-template-columns: minmax(520px, 1.35fr) minmax(260px, 0.85fr); gap: 16px; margin-top: 16px; }
+    @media (max-width: 980px) {
+      .matrix-grid { grid-template-columns: 1fr; }
+    }
+    .table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    .table th, .table td { border: 1px solid #e5e7eb; padding: 10px; text-align: left; vertical-align: top; }
+    .table th { background: #f3f4f6; font-weight: 700; }
+    .good { color: #065f46; font-weight: 700; }
+    .warn { color: #92400e; font-weight: 700; }
+    ul { padding-left: 20px; }
+    .footer { margin-top: 36px; font-size: 14px; color: #6b7280; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <span class="pill">System Design</span>
+      <span class="pill">Computer Vision</span>
+      <span class="pill">Multimodal Retrieval</span>
+      <h1>Aftermarket Part Identification from In-the-Wild Images</h1>
+      <p><strong>Goal:</strong> given a trailer VIN and a user-submitted image of a failed or worn part, identify the correct replacement part with high precision, even when the field image is noisy, damaged, occluded, or captured from poor angles.</p>
+      <p><strong>Main idea:</strong> instead of treating this as plain image classification, I would frame it as a <strong>VIN-constrained multimodal retrieval and re-ranking problem</strong>. This dramatically reduces the search space and improves precision.</p>
+    </section>
+
+    <h2>1) Problem framing</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Why this is hard</h3>
+        <ul>
+          <li>Reference data is clean: catalog, factory, CAD-derived, controlled images.</li>
+          <li>Field data is messy: broken, dirty, low-light, partial, rotated, worn.</li>
+          <li>Some parts are visually very similar and differ only in small details.</li>
+          <li>A wrong prediction creates real cost: wrong order, return, delay, truck downtime.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What this is not</h3>
+        <ul>
+          <li>Not a generic image classifier over every part in the company catalog.</li>
+          <li>Not a real-time streaming system.</li>
+          <li>Not only a computer vision problem.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What it is</h3>
+        <ul>
+          <li>A <strong>candidate generation + retrieval + re-ranking</strong> system.</li>
+          <li>Multimodal: image + text + metadata + BOM context.</li>
+          <li>Human-in-the-loop when confidence is low.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>2) Proposed high-level architecture</h2>
+    <div class="canvas-card">
+      <p class="canvas-title">Interactive canvas diagram (high-resolution rendering)</p>
+      <div class="canvas-wrap">
+        <canvas id="architectureCanvas" width="1600" height="760" aria-label="Architecture flow diagram"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8;"></i>Input and Context</span>
+        <span><i class="dot" style="background:#22c55e;"></i>Retrieval Pipeline</span>
+        <span><i class="dot" style="background:#f59e0b;"></i>Decision and Action</span>
+      </div>
+      <p class="note">Canvas is rendered with DPR scaling to preserve text and connector sharpness on Retina/HiDPI displays.</p>
+    </div>
+
+    <h2>3) Core design choices</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>A. VIN-first narrowing</h3>
+        <p>Before doing any matching, use the VIN to retrieve the exact or approximate BOM for that trailer/unit. This reduces the search from the full catalog to the subset of parts that could realistically exist in that build.</p>
+      </div>
+      <div class="card">
+        <h3>B. Multimodal retrieval, not plain classification</h3>
+        <p>Instead of predicting one class directly, encode both the query and the candidate parts into a shared retrieval space. The query may include image, text description, side/location, and structured metadata.</p>
+      </div>
+      <div class="card">
+        <h3>C. Re-ranking layer</h3>
+        <p>Use a second-stage model to compare the top candidates more carefully. This stage can exploit fine-grained visual details and structured constraints such as dimensions, side of trailer, material type, or compatible assemblies.</p>
+      </div>
+    </div>
+
+    <h2>4) Data sources I would combine</h2>
+    <div class="card">
+      <ul>
+        <li>Bill of materials for each VIN / build configuration</li>
+        <li>Catalog and factory part images</li>
+        <li>Part descriptions, names, aliases, and assembly hierarchy</li>
+        <li>CAD or engineering metadata when available</li>
+        <li>Dimensions, material, finish, left/right side, front/rear location</li>
+        <li>Historical service records and past successful matches</li>
+      </ul>
+    </div>
+
+    <h2>5) Model strategy</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Phase 1 – Strong baseline</h3>
+        <ul>
+          <li>Image encoder pretrained on large-scale visual data</li>
+          <li>Text encoder for part names and descriptions</li>
+          <li>Vector database for nearest-neighbor retrieval</li>
+          <li>Metadata filters from BOM and dimensions</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Phase 2 – Domain adaptation</h3>
+        <ul>
+          <li>Fine-tune on company-specific parts and historical cases</li>
+          <li>Contrastive learning: pull correct matches together, push incorrect ones apart</li>
+          <li>Hard-negative mining using lookalike parts</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Phase 3 – Fine-grained re-ranking</h3>
+        <ul>
+          <li>Cross-encoder or pairwise similarity model on top-K candidates</li>
+          <li>Optional defect-aware visual branch</li>
+          <li>Confidence estimation for auto-approval vs escalation</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>6) Data augmentation strategy</h2>
+    <div class="card">
+      <p>This is one of the most important parts of the system. The model must learn the gap between clean catalog images and field images. I would create an augmentation pipeline specifically to simulate in-the-wild capture conditions:</p>
+      <ul>
+        <li>Rotation, crop, blur, compression artifacts, low light, shadows</li>
+        <li>Occlusion and partial visibility</li>
+        <li>Background replacement to simulate workshop or roadside scenes</li>
+        <li>Color shifts, dirt, rust, wear, scratches, cracks</li>
+        <li>Perspective transformations to mimic poor camera angles</li>
+        <li>Multi-view pairing when catalog has several reference images</li>
+      </ul>
+      <p><span class="good">Why this matters:</span> augmentation helps the model learn invariances and generalize to failed, worn, real-world parts rather than overfitting to pristine catalog data.</p>
+    </div>
+
+    <h2>6.1) Image resolution and capture plan (canvas-focused)</h2>
+    <div class="card">
+      <p>To improve matching precision from field photos, I would enforce an <strong>input quality gate</strong> before retrieval. The key is ensuring enough visual detail in bolts, edges, corrosion patterns, and shape boundaries.</p>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th>Target</th>
+            <th>System action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Minimum resolution</td>
+            <td>Long edge >= 1600 px (ideal 2048 px)</td>
+            <td>Warn user and request re-capture when below threshold.</td>
+          </tr>
+          <tr>
+            <td>Blur / focus score</td>
+            <td>Laplacian variance above tuned threshold</td>
+            <td>Block auto-match if image is too blurry.</td>
+          </tr>
+          <tr>
+            <td>Part coverage</td>
+            <td>Part bounding box >= 35% of frame</td>
+            <td>Prompt: “Move closer to fill the frame with the part”.</td>
+          </tr>
+          <tr>
+            <td>Multi-angle evidence</td>
+            <td>2 to 3 photos from different views</td>
+            <td>Raise confidence score and reduce manual review rate.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="matrix-grid">
+      <div class="canvas-card">
+        <p class="canvas-title">Resolution x blur decision matrix</p>
+        <div class="canvas-wrap">
+          <canvas id="qualityCanvas" width="1200" height="700" aria-label="Image quality matrix"></canvas>
+        </div>
+        <p class="note">This matrix drives the quality gate before candidate retrieval and re-ranking.</p>
+      </div>
+      <div class="card">
+        <h3>Practical camera guidance for user app</h3>
+        <ul>
+          <li>Auto-crop assistant with live outline around detected part.</li>
+          <li>On-screen warning for low light, blur, and over-compression.</li>
+          <li>Capture checklist: close-up + side angle + context angle.</li>
+          <li>Store original image and a normalized working copy for model input.</li>
+          <li>Keep EXIF metadata for debugging false matches in production.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>7) Inference flow</h2>
+    <div class="card">
+      <ol>
+        <li>User enters VIN and uploads one or more photos.</li>
+        <li>System validates image quality and may ask for another angle if needed.</li>
+        <li>VIN resolves candidate parts from BOM / assemblies.</li>
+        <li>Image + optional text are encoded into embeddings.</li>
+        <li>Vector search retrieves top-N candidates.</li>
+        <li>Re-ranker scores top candidates using image, text, dimensions, side/location, compatibility.</li>
+        <li>Confidence gate decides whether to auto-suggest a part or route to manual review.</li>
+      </ol>
+    </div>
+
+    <h2>8) Confidence and human-in-the-loop</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>High confidence</h3>
+        <p>Return top 1 with explanation: matched visual features, compatible with VIN build, dimension similarity, assembly location.</p>
+      </div>
+      <div class="card">
+        <h3>Medium confidence</h3>
+        <p>Return top 3 and ask a targeted clarification: “Can you send a side photo?” or “Is the cap plastic or metal?”</p>
+      </div>
+      <div class="card">
+        <h3>Low confidence</h3>
+        <p>Escalate to a human support specialist, and log the case as future training data.</p>
+      </div>
+    </div>
+
+    <h2>9) Evaluation plan</h2>
+    <div class="card">
+      <ul>
+        <li><strong>Top-1 precision:</strong> most important business metric</li>
+        <li><strong>Top-3 recall:</strong> useful when presenting options to a human</li>
+        <li><strong>Precision at high-confidence threshold</strong></li>
+        <li><strong>Manual review rate</strong></li>
+        <li><strong>Wrong-part order reduction</strong> and return-rate reduction</li>
+        <li><strong>Latency</strong> for user experience, even though this is not a streaming system</li>
+      </ul>
+      <p><span class="warn">Important:</span> I would optimize for business-safe precision first, not just raw model accuracy.</p>
+    </div>
+
+    <h2>10) MVP roadmap</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Weeks 1–2</h3>
+        <p>Define schema, connect VIN to BOM, gather sample data, build evaluation set with true matches and hard negatives.</p>
+      </div>
+      <div class="card">
+        <h3>Weeks 3–5</h3>
+        <p>Train baseline retrieval pipeline, stand up vector index, implement candidate filtering and basic UI/API.</p>
+      </div>
+      <div class="card">
+        <h3>Weeks 6–8</h3>
+        <p>Add augmentation, fine-tuning, confidence gating, and human-review workflow. Evaluate on field-like data.</p>
+      </div>
+    </div>
+
+    <h2>11) Why I believe this approach is strong</h2>
+    <div class="card">
+      <ul>
+        <li>It aligns with the actual business workflow: VIN → valid parts → user photo → recommendation.</li>
+        <li>It reduces risk by narrowing the search space early.</li>
+        <li>It handles noisy field images through domain-specific augmentation.</li>
+        <li>It avoids overcommitting when confidence is low.</li>
+        <li>It improves over time because every reviewed case becomes new training data.</li>
+      </ul>
+    </div>
+
+    <div class="footer">
+      Prepared as a concise system-design artifact for discussion and iteration.
+    </div>
+  </div>
+  <script>
+    function setupHiDPICanvas(canvas, draw) {
+      const ctx = canvas.getContext("2d");
+      const ratio = window.devicePixelRatio || 1;
+      const cssWidth = canvas.clientWidth;
+      const cssHeight = canvas.clientWidth * (canvas.height / canvas.width);
+      canvas.style.height = cssHeight + "px";
+      canvas.width = Math.floor(cssWidth * ratio);
+      canvas.height = Math.floor(cssHeight * ratio);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      draw(ctx, cssWidth, cssHeight);
+    }
+
+    function node(ctx, cfg) {
+      const { x, y, w, h, fill, stroke, text } = cfg;
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 13px Manrope, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x + w / 2, y + h / 2);
+    }
+
+    function arrow(ctx, fromX, fromY, toX, toY, color) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(fromX, fromY);
+      ctx.lineTo(toX, toY);
+      ctx.stroke();
+      const angle = Math.atan2(toY - fromY, toX - fromX);
+      const size = 7;
+      ctx.beginPath();
+      ctx.moveTo(toX, toY);
+      ctx.lineTo(toX - size * Math.cos(angle - Math.PI / 6), toY - size * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(toX - size * Math.cos(angle + Math.PI / 6), toY - size * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawArchitecture(ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, w, h);
+
+      const baseW = 1540;
+      const baseH = 730;
+      const scale = Math.min(w / baseW, h / baseH);
+      const offsetX = (w - baseW * scale) / 2;
+      const offsetY = (h - baseH * scale) / 2;
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scale, scale);
+
+      ctx.font = "700 18px Manrope, sans-serif";
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText("VIN-Constrained Multimodal Retrieval Pipeline", 24, 34);
+
+      const cInput = "#0b2a42";
+      const cPipe = "#0f3d2f";
+      const cDecision = "#473214";
+      const border = "#64748b";
+
+      const n = {
+        vin: { x: 32, y: 90, w: 180, h: 56, fill: cInput, stroke: border, text: "VIN Input" },
+        img: { x: 32, y: 180, w: 180, h: 56, fill: cInput, stroke: border, text: "User Image(s)" },
+        txt: { x: 32, y: 270, w: 180, h: 56, fill: cInput, stroke: border, text: "User Text / Notes" },
+        bom: { x: 270, y: 90, w: 250, h: 56, fill: cInput, stroke: border, text: "Build Resolver + BOM Scope" },
+        gate: { x: 270, y: 180, w: 250, h: 56, fill: cInput, stroke: border, text: "Quality Gate (Resolution/Blur)" },
+        candidate: { x: 580, y: 136, w: 240, h: 56, fill: cPipe, stroke: border, text: "Candidate Set Builder" },
+        encode: { x: 880, y: 136, w: 200, h: 56, fill: cPipe, stroke: border, text: "Multimodal Encoder" },
+        vector: { x: 1140, y: 136, w: 180, h: 56, fill: cPipe, stroke: border, text: "Vector Search" },
+        rerank: { x: 580, y: 250, w: 320, h: 56, fill: cPipe, stroke: border, text: "Re-ranker (fine-grained + metadata)" },
+        conf: { x: 960, y: 250, w: 220, h: 56, fill: cDecision, stroke: border, text: "Confidence Gate" },
+        auto: { x: 1240, y: 225, w: 200, h: 52, fill: cDecision, stroke: border, text: "Auto Suggest Top-1" },
+        human: { x: 1240, y: 295, w: 200, h: 52, fill: cDecision, stroke: border, text: "Human Review / Ask Photo" }
+      };
+
+      Object.values(n).forEach((item) => node(ctx, item));
+
+      arrow(ctx, n.vin.x + n.vin.w, n.vin.y + 28, n.bom.x, n.bom.y + 28, "#38bdf8");
+      arrow(ctx, n.img.x + n.img.w, n.img.y + 28, n.gate.x, n.gate.y + 28, "#38bdf8");
+      arrow(ctx, n.txt.x + n.txt.w, n.txt.y + 28, n.gate.x, n.gate.y + 28, "#38bdf8");
+      arrow(ctx, n.bom.x + n.bom.w, n.bom.y + 28, n.candidate.x, n.candidate.y + 18, "#22c55e");
+      arrow(ctx, n.gate.x + n.gate.w, n.gate.y + 28, n.candidate.x, n.candidate.y + 38, "#22c55e");
+      arrow(ctx, n.candidate.x + n.candidate.w, n.candidate.y + 28, n.encode.x, n.encode.y + 28, "#22c55e");
+      arrow(ctx, n.encode.x + n.encode.w, n.encode.y + 28, n.vector.x, n.vector.y + 28, "#22c55e");
+      arrow(ctx, n.vector.x - 40, n.vector.y + 48, n.rerank.x + n.rerank.w / 2, n.rerank.y, "#22c55e");
+      arrow(ctx, n.rerank.x + n.rerank.w, n.rerank.y + 28, n.conf.x, n.conf.y + 28, "#f59e0b");
+      arrow(ctx, n.conf.x + n.conf.w, n.conf.y + 16, n.auto.x, n.auto.y + 16, "#f59e0b");
+      arrow(ctx, n.conf.x + n.conf.w, n.conf.y + 40, n.human.x, n.human.y + 34, "#f59e0b");
+      ctx.restore();
+    }
+
+    function drawQualityMatrix(ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, w, h);
+
+      const baseW = 1080;
+      const baseH = 620;
+      const scale = Math.min(w / baseW, h / baseH);
+      const offsetX = (w - baseW * scale) / 2;
+      const offsetY = (h - baseH * scale) / 2;
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scale, scale);
+
+      const gx = 182;
+      const gy = 82;
+      const gw = 880;
+      const gh = 460;
+      const cw = gw / 2;
+      const ch = gh / 2;
+
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(gx, gy, gw, gh);
+      ctx.beginPath();
+      ctx.moveTo(gx + cw, gy);
+      ctx.lineTo(gx + cw, gy + gh);
+      ctx.moveTo(gx, gy + ch);
+      ctx.lineTo(gx + gw, gy + ch);
+      ctx.stroke();
+
+      const cells = [
+        { x: gx, y: gy, color: "rgba(239,68,68,0.25)", label: "Low Resolution + Blurry", action: "Reject / Ask Retake" },
+        { x: gx + cw, y: gy, color: "rgba(245,158,11,0.25)", label: "High Resolution + Blurry", action: "Accept with caution" },
+        { x: gx, y: gy + ch, color: "rgba(234,179,8,0.25)", label: "Low Resolution + Sharp", action: "Ask closer shot" },
+        { x: gx + cw, y: gy + ch, color: "rgba(34,197,94,0.25)", label: "High Resolution + Sharp", action: "Proceed to retrieval" }
+      ];
+
+      cells.forEach((c) => {
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x, c.y, cw, ch);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "700 19px Manrope, sans-serif";
+        ctx.fillText(c.label, c.x + 14, c.y + 34);
+        ctx.font = "500 15px Manrope, sans-serif";
+        ctx.fillText(c.action, c.x + 14, c.y + 64);
+      });
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "700 16px Manrope, sans-serif";
+      ctx.fillText("Blur / Focus score", gx + gw / 2 - 52, gy - 18);
+      ctx.save();
+      ctx.translate(74, gy + gh / 2 + 40);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText("Resolution (long edge px)", 0, 0);
+      ctx.restore();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 14px Manrope, sans-serif";
+      ctx.fillText("< threshold", gx + 14, gy + 14);
+      ctx.fillText("> threshold", gx + cw + 14, gy + 14);
+      ctx.fillText("< 1600px", 86, gy + 26);
+      ctx.fillText(">= 1600px", 80, gy + ch + 26);
+      ctx.restore();
+    }
+
+    function renderCanvases() {
+      const architecture = document.getElementById("architectureCanvas");
+      const quality = document.getElementById("qualityCanvas");
+      if (!architecture || !quality) return;
+      setupHiDPICanvas(architecture, drawArchitecture);
+      setupHiDPICanvas(quality, drawQualityMatrix);
+    }
+
+    window.addEventListener("resize", renderCanvases);
+    window.addEventListener("load", renderCanvases);
+  </script>
+</body>
+</html>
