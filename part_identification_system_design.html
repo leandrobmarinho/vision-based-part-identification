@@ -243,7 +243,7 @@
     <h2>7) Inference flow</h2>
     <div class="card">
       <ol>
-        <li>User enters VIN and uploads one or more photos.</li>
+        <li>User starts from a chat or service workflow, enters VIN, and uploads one or more photos plus optional context notes.</li>
         <li>System validates image quality and may ask for another angle if needed.</li>
         <li>VIN resolves candidate parts from BOM / assemblies.</li>
         <li>Image + optional text are encoded into embeddings.</li>
@@ -257,22 +257,22 @@
     <div class="grid">
       <div class="card">
         <h3>High confidence</h3>
-        <p>Return top 1 with explanation: matched visual features, compatible with VIN build, dimension similarity, assembly location.</p>
+        <p>Initial launch: when confidence >= 0.93, return top 1 with explanation (safer automation while model matures). Target state: move to >= 0.90 after calibration with production feedback.</p>
       </div>
       <div class="card">
         <h3>Medium confidence</h3>
-        <p>Return top 3 and ask a targeted clarification: “Can you send a side photo?” or “Is the cap plastic or metal?”</p>
+        <p>Initial launch: when confidence is 0.75-0.92, return top 3 and ask a targeted clarification: “Can you send a side photo?” or “Is the cap plastic or metal?” Target state: 0.70-0.89 after calibration.</p>
       </div>
       <div class="card">
         <h3>Low confidence</h3>
-        <p>Escalate to a human support specialist, and log the case as future training data.</p>
+        <p>Initial launch: when confidence < 0.75, escalate to a human support specialist and log as training data. Target state: < 0.70 after calibration.</p>
       </div>
     </div>
 
     <h2>9) Evaluation plan</h2>
     <div class="card">
       <ul>
-        <li><strong>Top-1 precision:</strong> most important business metric</li>
+        <li><strong>Top-1 precision:</strong> most important business metric, with dual targets: <strong>delivery target >= 90%</strong> (realistic initial release) and <strong>requested/stretch target >= 95%</strong> on field-like validation data</li>
         <li><strong>Top-3 recall:</strong> useful when presenting options to a human</li>
         <li><strong>Precision at high-confidence threshold</strong></li>
         <li><strong>Manual review rate</strong></li>
@@ -287,14 +287,18 @@
       <div class="card">
         <h3>Weeks 1–2</h3>
         <p>Define schema, connect VIN to BOM, gather sample data, build evaluation set with true matches and hard negatives.</p>
+        <p><strong>Exit criteria:</strong> VIN-to-BOM lookup coverage >= 95% for pilot SKUs and a reviewed evaluation set ready for offline testing.</p>
       </div>
       <div class="card">
         <h3>Weeks 3–5</h3>
         <p>Train baseline retrieval pipeline, stand up vector index, implement candidate filtering and basic UI/API.</p>
+        <p><strong>Exit criteria:</strong> baseline Top-1 precision >= 85% and Top-3 recall >= 95% on held-out validation before advanced tuning.</p>
       </div>
       <div class="card">
         <h3>Weeks 6–8</h3>
         <p>Add augmentation, fine-tuning, confidence gating, and human-review workflow. Evaluate on field-like data.</p>
+        <p><strong>Go/No-Go for pilot:</strong> Top-1 precision >= 90% at high-confidence threshold, and controlled manual review rate aligned with operations capacity.</p>
+        <p><strong>Stretch goal (post-pilot hardening):</strong> raise Top-1 precision to >= 95% while preserving acceptable latency and review load.</p>
       </div>
     </div>
 
@@ -307,6 +311,29 @@
         <li>It avoids overcommitting when confidence is low.</li>
         <li>It improves over time because every reviewed case becomes new training data.</li>
       </ul>
+    </div>
+
+    <h2>12) Operationalization and architecture decisions</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Continuous learning loop</h3>
+        <ul>
+          <li>Log every prediction, confidence score, and final human outcome.</li>
+          <li>Create weekly error buckets (false positives, near-misses, poor-image failures).</li>
+          <li>Retrain bi-weekly during MVP, then move to monthly retraining once stable.</li>
+          <li>Promote models only when they beat current production metrics on a fixed holdout set.</li>
+          <li>Version datasets, embeddings, and model checkpoints for full traceability.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Delivery channel and deployment scope</h3>
+        <ul>
+          <li><strong>Channel:</strong> initial product surface is chat/service workflow + API, with guided capture prompts.</li>
+          <li><strong>Cloud-first MVP:</strong> run retrieval, re-ranking, and confidence logic in cloud services for faster iteration.</li>
+          <li><strong>Edge deferred:</strong> on-device/edge inference is explicitly out of MVP scope and evaluated after pilot latency/cost data.</li>
+          <li><strong>SLO targets:</strong> p95 end-to-end response under 2.5 seconds for single-image queries.</li>
+        </ul>
+      </div>
     </div>
 
     <div class="footer">
