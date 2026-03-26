@@ -26,6 +26,8 @@
     .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 999px; padding: 4px 10px; }
     .dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
     .note { font-size: 13px; color: #64748b; margin-top: 10px; }
+    .canvas-card .note { color: #94a3b8; }
+    .canvas-card .card { color: #1f2937; }
     .matrix-grid { display: grid; grid-template-columns: minmax(520px, 1.35fr) minmax(260px, 0.85fr); gap: 16px; margin-top: 16px; }
     @media (max-width: 980px) {
       .matrix-grid { grid-template-columns: 1fr; }
@@ -91,6 +93,24 @@
         <span><i class="dot" style="background:#f59e0b;"></i>Decision and Action</span>
       </div>
       <p class="note">Canvas is rendered with DPR scaling to preserve text and connector sharpness on Retina/HiDPI displays.</p>
+      <div class="card" style="margin-top: 14px;">
+        <h3>Architecture components</h3>
+        <ul>
+          <li><strong>VIN Input:</strong> Equipment identifier to constrain the valid parts universe.</li>
+          <li><strong>User Image(s):</strong> Field photos used as visual evidence.</li>
+          <li><strong>User Text / Notes:</strong> Complementary description (symptom, material, position, notes).</li>
+          <li><strong>Build Resolver + BOM Scope:</strong> Converts VIN into plausible part candidates (BOM/assemblies).</li>
+          <li><strong>Quality Gate (Resolution/Blur):</strong> Validates minimum image quality before retrieval.</li>
+          <li><strong>Candidate Set Builder:</strong> Combines BOM scope with filters to build the initial set.</li>
+          <li><strong>Multimodal Encoder:</strong> Produces image/text/metadata embeddings in a shared vector space.</li>
+          <li><strong>Vector Search:</strong> Retrieves top-N most similar candidates.</li>
+          <li><strong>Re-ranker (fine-grained + metadata):</strong> Refines top candidates with detailed comparison.</li>
+          <li><strong>Confidence Gate:</strong> Chooses action based on final score and confidence thresholds.</li>
+          <li><strong>Auto Suggest Top-1:</strong> Automatic answer when confidence is high.</li>
+          <li><strong>Human Review / Ask Photo:</strong> Escalation to human review or request for another image.</li>
+        </ul>
+        <p><span class="good">Flow:</span> inputs (VIN/image/text) -> scope + quality -> retrieval -> re-ranking -> automatic or human decision.</p>
+      </div>
     </div>
 
     <h2>3) Core design choices</h2>
